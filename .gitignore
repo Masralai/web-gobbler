@@ -17,15 +17,11 @@ override.tf
 override.tf.json
 terraform.rc
 .terraformrc
-terraform/backend.floci.hcl
 terraform/*.tfplan
 
 # ── Private planning ──
 spec/
 .commandcode/
-
-# ── Floci sandbox ──
-.floci-data/
 
 # ── Environment ──
 .env
@@ -35,4 +31,3 @@ spec/
 *~
 .DS_Store
 Thumbs.db
-*.txt
