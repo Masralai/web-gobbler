@@ -83,13 +83,13 @@ resource "oci_core_security_list" "main" {
 }
 
 resource "oci_core_subnet" "main" {
-  compartment_id      = var.compartment_ocid
-  vcn_id              = oci_core_vcn.main.id
-  cidr_block          = "10.0.1.0/24"
-  display_name        = "web-gobbler-public"
-  route_table_id      = oci_core_route_table.main.id
-  security_list_ids   = [oci_core_security_list.main.id]
-  dhcp_options_id     = oci_core_vcn.main.default_dhcp_options_id
+  compartment_id    = var.compartment_ocid
+  vcn_id            = oci_core_vcn.main.id
+  cidr_block        = "10.0.1.0/24"
+  display_name      = "web-gobbler-public"
+  route_table_id    = oci_core_route_table.main.id
+  security_list_ids = [oci_core_security_list.main.id]
+  dhcp_options_id   = oci_core_vcn.main.default_dhcp_options_id
 }
 
 resource "oci_core_instance" "main" {
@@ -110,7 +110,7 @@ resource "oci_core_instance" "main" {
 
   create_vnic_details {
     subnet_id        = oci_core_subnet.main.id
-    assign_public_ip = true
+    assign_public_ip = false
     hostname_label   = "web-gobbler"
   }
 
@@ -130,11 +130,27 @@ resource "oci_core_volume" "data" {
   compartment_id      = var.compartment_ocid
   availability_domain = oci_core_instance.main.availability_domain
   display_name        = "web-gobbler-data"
-  size_in_gbs         = var.boot_volume_gbs
+  size_in_gbs         = var.data_volume_gbs
 }
 
 resource "oci_core_volume_attachment" "data" {
   attachment_type = "paravirtualized"
   instance_id     = oci_core_instance.main.id
   volume_id       = oci_core_volume.data.id
+}
+
+data "oci_core_vnic_attachments" "main" {
+  compartment_id = var.compartment_ocid
+  instance_id    = oci_core_instance.main.id
+}
+
+data "oci_core_private_ips" "main" {
+  vnic_id = data.oci_core_vnic_attachments.main.vnic_attachments[0].vnic_id
+}
+
+resource "oci_core_public_ip" "main" {
+  compartment_id = var.compartment_ocid
+  lifetime       = "RESERVED"
+  display_name   = "web-gobbler-public-ip"
+  private_ip_id  = data.oci_core_private_ips.main.private_ips[0].id
 }

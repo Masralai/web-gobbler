@@ -3,19 +3,32 @@ package_update: true
 packages:
   - docker.io
   - docker-compose-v2
-  - caddy
 
 write_files:
-  - path: /opt/web-gobbler/Caddyfile
-    permissions: "0644"
+  - path: /opt/bootstrap-mount-data.sh
+    permissions: "0755"
     content: |
-      ${domain} {
-        reverse_proxy 127.0.0.1:8080
-      }
+      #!/usr/bin/env bash
+      set -euo pipefail
+      DEV=""
+      for cand in /dev/oracleoci/oraclevdb /dev/sdb /dev/vdb; do
+        [ -b "$cand" ] && DEV="$cand" && break
+      done
+      if [ -z "$DEV" ]; then
+        echo "no data volume found; skipping"
+        exit 0
+      fi
+      systemctl stop docker docker.socket containerd 2>/dev/null || true
+      if ! blkid "$DEV" >/dev/null 2>&1; then
+        mkfs.ext4 -F "$DEV"
+      fi
+      mkdir -p /var/lib/docker
+      if ! grep -qF "$DEV /var/lib/docker " /etc/fstab; then
+        echo "$DEV /var/lib/docker ext4 defaults,_netdev,nofail 0 2" >> /etc/fstab
+      fi
+      mountpoint -q /var/lib/docker || mount "$DEV" /var/lib/docker
 
 runcmd:
+  - [ bash, /opt/bootstrap-mount-data.sh ]
   - systemctl enable --now docker
-  - systemctl enable --now caddy
   - mkdir -p /opt/web-gobbler
-  - cp /opt/web-gobbler/Caddyfile /etc/caddy/Caddyfile
-  - systemctl reload caddy

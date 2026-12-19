@@ -60,7 +60,8 @@ variable "domain" {
   type        = string
 }
 
-variable "boot_volume_gbs" {
-  type    = number
-  default = 100
+variable "data_volume_gbs" {
+  description = "Extra block volume attached and mounted at /var/lib/docker. Keep total boot+data within Always Free 200GB."
+  type        = number
+  default     = 100
 }
