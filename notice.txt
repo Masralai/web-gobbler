@@ -1,0 +1,20 @@
+STATUS (short)
+- Spec: 0/9 phases fully complete (all partial). See spec/spec-architecture-v2-port.md "Implementation status".
+- Local docker postgres/redis/worker-browser available; integration tests pass (19). v2 search stub tests + §10 #8 reliability tests + outbox single-dispatcher claim test added. No commit.
+- LLM configured locally in .env for Gemini OpenAI-compatible endpoint (gemini-2.5-flash); smoke test OK.
+
+WHAT'S LEFT (short)
+- 4.6/outbox: delivery dedupe/idempotent publish semantics beyond claim lease, crawl first-page-row at create, distributed per-page crawl queue dispatch; strict cluster lease/admission parity.
+- Crawl/batch/map: full scope/robots/sitemap/cancel/expiry/pagination/counts parity, batch append/idempotent-create/error/webhook parity, map metadata behavior.
+- Search: full request/result/error parity + contract tests (POST /v2/search/:jobId/feedback stays unregistered per spec).
+- Extract: per-URL retries/error detail, remaining scrape-json/extract behavior parity + contract tests.
+- Parse: full REQ-006a-c option/metadata/format/decryption parity + contract tests.
+- Browser/Phase 7: browser-up execution/output (actions/screenshot/data.actions), interact remains 501, jobs:browser capability routing/enforcement, browser nav/subresource SSRF, pinned browser image/deploy assets.
+- Webhooks/Phase 8: strict cluster admission/concurrency parity, pre-delivery refusal/payload/envelope/metadata parity, docs/openapi/script/test cleanup.
+- Cross-cutting: full REQ/contract/error-parity and reliability coverage (basic §10 #8 + outbox claim tests added; production-path failure injection and broader parity still pending).
+
+INTERVENTION NEEDED (only if you want real-provider e2e / deploy choices)
+- Optional real Search e2e: SearXNG endpoint with `format=json` enabled (`SEARXNG_ENDPOINT`).
+- Extract/scrape-json e2e possible with configured Gemini key (env only; don’t paste secrets). Command Code Provider API was 403 upgrade_required on current plan, so not used.
+- I can continue without more accounts: local Postgres/Redis integration+reliability tests, fake SearXNG/OpenAI-compatible stub servers for contract tests, local browser worker for Phase 7 work.
+- Ambiguous spec parity: I’ll pick smallest spec-consistent choice and note it.

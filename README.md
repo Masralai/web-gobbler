@@ -14,7 +14,7 @@ Distributed web scraping service built with Go (Gin), Redis, PostgreSQL, and Doc
 > curl -s http://localhost:8080/v2/scrape -H 'Content-Type: application/json' -d '{"url":"https://example.com","formats":["markdown"]}'
 > ```
 >
-> Health: `GET /health`, `GET /ready`, `GET /api/v1/health` (non-scraping). API contract/spec: [spec/spec-architecture-v2-port.md](spec/spec-architecture-v2-port.md). OpenAPI: [openapi-v2.json](openapi-v2.json). For a local AWS-shaped sandbox ($0): **`./scripts/floci-up.sh`** — see [Floci sandbox](#floci-sandbox-local-aws-0).
+> Health: `GET /health`, `GET /ready`, `GET /api/v1/health` (non-scraping). API contract/spec: [spec/spec-architecture-v2-port.md](spec/spec-architecture-v2-port.md). OpenAPI: [openapi-v2.json](openapi-v2.json). Oracle Always Free demo deploy: [`terraform/oci/`](terraform/oci/) and [`deploy/`](deploy/).
 
 ## Architecture
 
@@ -67,25 +67,7 @@ curl -s http://localhost:8080/v2/scrape \
 
 Migrations run automatically on API/worker startup (`store.Migrate`) when enabled.
 
-See [spec/spec-architecture-v2-port.md](spec/spec-architecture-v2-port.md) for request/response contracts and implementation status. For local AWS sandbox: [docs/FLOCI_SANDBOX.md](docs/FLOCI_SANDBOX.md).
-
-## Floci sandbox (local AWS, $0)
-
-Practice the real AWS resource graph (VPC → RDS → ElastiCache → ECR → ECS) against a local [Floci](https://floci.io) endpoint — **no AWS account and no cloud spend**. Local-only.
-
-Normal `docker compose up -d` is unchanged. The sandbox uses the `sandbox` compose profile and `deploy_mode=floci`.
-
-### Run
-
-```bash
-./scripts/floci-up.sh
-# optional end-to-end scrape smoke test (/v2/scrape):
-./scripts/floci-up.sh --smoke-test
-```
-
-The script starts Floci, applies Terraform (`deploy_mode=floci`), builds/pushes api+worker images, migrates Postgres, and polls `GET http://localhost:8080/api/v1/health` (health route retained). Teardown: `docker compose --profile sandbox down -v`.
-
-See **[docs/PRD_FLOCI_SANDBOX.md](docs/PRD_FLOCI_SANDBOX.md)** and **[docs/FLOCI_SANDBOX.md](docs/FLOCI_SANDBOX.md)**.
+See [spec/spec-architecture-v2-port.md](spec/spec-architecture-v2-port.md) for request/response contracts and implementation status.
 
 ## API (v2)
 
@@ -180,7 +162,7 @@ GitHub Actions runs **CI only** (`.github/workflows/ci.yml`) on pushes and pull 
 4. Unit tests (`go test -race -cover ./...`)
 5. Integration tests (Compose Postgres + Redis)
 
-There is **no automatic ECS deploy** from Actions today (no live default AWS stack). Practice the Terraform graph locally with Floci (`./scripts/floci-up.sh`). Real AWS: [docs/how-to/deploy-aws.md](docs/how-to/deploy-aws.md) (Terraform + manual image push; optional future OIDC CD).
+Deployment is manual. For the Oracle Always Free demo path, use `terraform/oci/` and `deploy/deploy.sh`.
 
 ## Environment variables
 
@@ -230,9 +212,9 @@ There is **no automatic ECS deploy** from Actions today (no live default AWS sta
 │   └── metrics/         Prometheus metric registration
 ├── migrations/          SQL migration files
 ├── docker/              Dockerfiles, Prometheus config, Grafana dashboard
-├── docs/                Specs, how-tos, Floci sandbox PRD
-├── scripts/             Bootstrap helpers (e.g. floci-up.sh)
-├── terraform/           AWS / Floci infrastructure as code
+├── scripts/             Helper scripts (feature matrix, demo seed)
+├── terraform/oci/       Oracle Always Free Terraform
+├── deploy/              Production compose/Caddy/deploy script
 ├── test/
 │   ├── integration/     Testcontainers integration tests
 │   └── load/            k6 load test scripts
