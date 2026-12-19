@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"testing"
@@ -44,7 +45,11 @@ func TestMain(m *testing.M) {
 		postgres.WithDatabase("goscrape"),
 		postgres.WithUsername("user"),
 		postgres.WithPassword("pass"),
-		postgres.WithInitScripts("../../migrations/000001_create_jobs_table.up.sql"),
+		postgres.WithInitScripts(
+			"../../migrations/000001_create_jobs_table.up.sql",
+			"../../migrations/000002_v2_jobs.up.sql",
+			"../../migrations/000003_outbox_claim.up.sql",
+		),
 	)
 	if err != nil {
 		panic("failed to start postgres container: " + err.Error())
@@ -416,5 +421,66 @@ func TestQueuePing(t *testing.T) {
 	ctx := context.Background()
 	if err := testQueue.Ping(ctx); err != nil {
 		t.Fatalf("Ping queue: %v", err)
+	}
+}
+
+func TestV2OutboxAtomicWithJob(t *testing.T) {
+	ctx := context.Background()
+	job := &store.V2Job{Kind: store.KindCrawl, URL: "https://example.com", Request: json.RawMessage(`{"url":"https://example.com"}`)}
+	payload, _ := json.Marshal(queue.StreamPayload{JobID: uuid.New().String(), Kind: store.KindCrawl, URL: job.URL})
+	id, err := testStore.CreateV2JobQueued(ctx, job, store.OutboxEntry{Stream: queue.StreamDefault, Payload: payload})
+	if err != nil {
+		t.Fatalf("CreateV2JobQueued: %v", err)
+	}
+	rows, err := testStore.ListUnsentOutbox(ctx, 100)
+	if err != nil {
+		t.Fatalf("ListUnsentOutbox: %v", err)
+	}
+	found := false
+	for _, r := range rows {
+		var p queue.StreamPayload
+		if err := json.Unmarshal(r.Payload, &p); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if p.Kind == store.KindCrawl && p.URL == job.URL {
+			found = true
+			if err := testStore.MarkOutboxSent(ctx, r.ID); err != nil {
+				t.Fatalf("MarkOutboxSent: %v", err)
+			}
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected outbox row for job %s", id)
+	}
+	rows2, err := testStore.ListUnsentOutbox(ctx, 100)
+	if err != nil {
+		t.Fatalf("ListUnsentOutbox2: %v", err)
+	}
+	for _, r := range rows2 {
+		var p queue.StreamPayload
+		_ = json.Unmarshal(r.Payload, &p)
+		if p.Kind == store.KindCrawl && p.URL == job.URL {
+			t.Fatalf("outbox row still unsent after mark: %+v", r)
+		}
+	}
+	_ = id
+}
+
+func TestV2IdempotencyConflict(t *testing.T) {
+	ctx := context.Background()
+	key := "itest-" + uuid.New().String()
+	job := &store.V2Job{Kind: store.KindCrawl, URL: "https://example.com/a", Request: json.RawMessage(`{"url":"https://example.com/a"}`)}
+	id1, conflict, err := testStore.CreateV2JobWithIdempotency(ctx, job, key)
+	if err != nil || conflict || id1 == uuid.Nil {
+		t.Fatalf("first create id=%s conflict=%v err=%v", id1, conflict, err)
+	}
+	job2 := &store.V2Job{Kind: store.KindCrawl, URL: "https://example.com/b", Request: json.RawMessage(`{"url":"https://example.com/b"}`)}
+	id2, conflict2, err := testStore.CreateV2JobWithIdempotency(ctx, job2, key)
+	if err != nil {
+		t.Fatalf("second create err=%v", err)
+	}
+	if !conflict2 {
+		t.Fatalf("expected conflict on duplicate key, got id=%s", id2)
 	}
 }

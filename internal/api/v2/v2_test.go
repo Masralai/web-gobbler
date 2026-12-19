@@ -1,6 +1,7 @@
 package v2
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -218,5 +219,103 @@ func TestHandleSearchRejectsUnsupportedSource(t *testing.T) { // AC-004b
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestHandleSearchNotConfigured(t *testing.T) { // AC-004a / REQ-004b
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	body := `{"query":"test"}`
+	c.Request = httptest.NewRequest(http.MethodPost, "/v2/search", strings.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	(&Handler{Config: Config{}}).HandleSearch(c)
+
+	if w.Code != http.StatusNotImplemented {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	var resp ErrorResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Success || resp.Error != "search is not configured" {
+		t.Fatalf("resp=%+v", resp)
+	}
+}
+
+func TestHandleSearchSearxngJSONDisabled(t *testing.T) { // AC-004c / REQ-004b
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	body := `{"query":"test"}`
+	c.Request = httptest.NewRequest(http.MethodPost, "/v2/search", strings.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	(&Handler{Config: Config{SearXNGEndpoint: srv.URL}}).HandleSearch(c)
+
+	if w.Code != http.StatusNotImplemented {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	var resp ErrorResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Success || !strings.Contains(resp.Error, "search.formats") {
+		t.Fatalf("resp=%+v", resp)
+	}
+}
+
+func TestHandleSearchGETRejectsUnsupportedParam(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/v2/search?query=test&lang=en", nil)
+
+	(&Handler{Config: Config{SearXNGEndpoint: "http://example.test"}}).HandleSearch(c)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestSearchMergeDedupSort(t *testing.T) { // REQ-004a
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		pageno := r.URL.Query().Get("pageno")
+		w.Header().Set("Content-Type", "application/json")
+		switch pageno {
+		case "1":
+			_, _ = w.Write([]byte(`{"results":[{"url":"https://a.test","title":"A","content":"da","score":1.0},{"url":"https://b.test","title":"B","content":"db","score":3.0}]}`))
+		case "2":
+			_, _ = w.Write([]byte(`{"results":[{"url":"https://b.test","title":"B2","content":"db2","score":9.0},{"url":"https://c.test","title":"C","content":"dc","score":2.0}]}`))
+		default:
+			_, _ = w.Write([]byte(`{"results":[]}`))
+		}
+	}))
+	defer srv.Close()
+
+	h := &Handler{Config: Config{SearXNGEndpoint: srv.URL}}
+	got, err := h.search(context.Background(), "q", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("len=%d %+v", len(got), got)
+	}
+	if got[0].URL != "https://b.test" || got[0].Score != 3.0 {
+		t.Fatalf("expected first by first-seen score desc b.test score 3.0, got %+v", got[0])
+	}
+	if got[1].URL != "https://c.test" || got[2].URL != "https://a.test" {
+		t.Fatalf("order=%+v", got)
+	}
+	if calls < 2 {
+		t.Fatalf("expected pagination calls>=2, got %d", calls)
 	}
 }

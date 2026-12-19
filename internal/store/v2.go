@@ -196,6 +196,46 @@ type OutboxRow struct {
 	Payload json.RawMessage
 }
 
+func (s *Store) ClaimOutbox(ctx context.Context, limit int, lease time.Duration) ([]OutboxRow, error) {
+	if limit < 1 || limit > 500 {
+		limit = 100
+	}
+	if lease < time.Second {
+		lease = 30 * time.Second
+	}
+	sec := int64(lease.Seconds())
+	// ponytail: claim+lease in SQL so concurrent dispatchers don't double-publish; stale claims requeued after lease.
+	rows, err := s.pool.Query(ctx, `
+		WITH c AS (
+			SELECT id FROM outbox
+			WHERE sent_at IS NULL
+			  AND (claimed_at IS NULL OR claimed_at < now() - ($2 * interval '1 second'))
+			ORDER BY id
+			LIMIT $1
+			FOR UPDATE SKIP LOCKED
+		)
+		UPDATE outbox o
+		SET claimed_at = now(), attempts = attempts + 1
+		FROM c
+		WHERE o.id = c.id
+		RETURNING o.id, o.stream, o.payload::TEXT`, limit, sec)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []OutboxRow
+	for rows.Next() {
+		var r OutboxRow
+		var p string
+		if err := rows.Scan(&r.ID, &r.Stream, &p); err != nil {
+			return nil, err
+		}
+		r.Payload = json.RawMessage(p)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) ListUnsentOutbox(ctx context.Context, limit int) ([]OutboxRow, error) {
 	if limit < 1 || limit > 500 {
 		limit = 100
@@ -219,7 +259,12 @@ func (s *Store) ListUnsentOutbox(ctx context.Context, limit int) ([]OutboxRow, e
 }
 
 func (s *Store) MarkOutboxSent(ctx context.Context, id int64) error {
-	_, err := s.pool.Exec(ctx, `UPDATE outbox SET sent_at = now() WHERE id = $1`, id)
+	_, err := s.pool.Exec(ctx, `UPDATE outbox SET sent_at = now(), claimed_at = NULL WHERE id = $1`, id)
+	return err
+}
+
+func (s *Store) ReleaseOutboxClaim(ctx context.Context, id int64) error {
+	_, err := s.pool.Exec(ctx, `UPDATE outbox SET claimed_at = NULL WHERE id = $1 AND sent_at IS NULL`, id)
 	return err
 }
 

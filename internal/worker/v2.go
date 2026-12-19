@@ -600,7 +600,7 @@ func (w *V2Worker) dispatchOutbox(ctx context.Context) {
 	if w.Store == nil || w.Queue == nil {
 		return
 	}
-	rows, err := w.Store.ListUnsentOutbox(ctx, 100)
+	rows, err := w.Store.ClaimOutbox(ctx, 100, 30*time.Second)
 	if err != nil {
 		return
 	}
@@ -611,6 +611,7 @@ func (w *V2Worker) dispatchOutbox(ctx context.Context) {
 			continue
 		}
 		if err := w.Queue.PublishStream(ctx, r.Stream, p); err != nil {
+			_ = w.Store.ReleaseOutboxClaim(context.Background(), r.ID)
 			return
 		}
 		_ = w.Store.MarkOutboxSent(ctx, r.ID)
